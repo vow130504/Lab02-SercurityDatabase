@@ -200,3 +200,199 @@ GO
 
 -- d) Tạo user và phân quyền cho các user truy xuất CSDL QLBongDa và các thành phần cơ sở 
 -- dữ liệu theo yêu cầu sau:
+
+
+USE QLBongDa;
+GO
+
+
+-------------------------------------------------------------------------
+-- CÂU D: TẠO USER VÀ PHÂN QUYỀN (BDU01, BDU02)
+-------------------------------------------------------------------------
+
+-- 1. Tạo Login cho BDU01 và BDU02 với mật khẩu '123' và tắt chính sách kiểm tra mật khẩu và hết hạn mật khẩu.
+-- Yêu cầu: Được phép thêm mới table
+CREATE LOGIN BDU01 WITH PASSWORD = '123', CHECK_POLICY = OFF, CHECK_EXPIRATION = OFF;
+CREATE LOGIN BDU02 WITH PASSWORD = '123', CHECK_POLICY = OFF, CHECK_EXPIRATION = OFF;
+GO
+
+-- Tạo User cho BDU01 và BDU02
+CREATE USER BDU01 FOR LOGIN BDU01;
+CREATE USER BDU02 FOR LOGIN BDU02;
+
+
+
+-- Cấp quyền CREATE TABLE cho BDU01 được phép thêm mới table
+GRANT ALTER ON SCHEMA::dbo TO BDU01;
+GRANT CREATE TABLE TO BDU01;
+
+
+
+-- Cấp quyền CREATE TABLE cho BDU02 được phép cập nhật các table, không được phép thêm mới hoặc xóa table.
+GRANT SELECT, UPDATE ON SCHEMA::dbo TO BDU02;
+GO
+
+
+-------------------------------------------------------------------------
+-- CÂU I: TẠO VIEWS (TỪ 5 ĐẾN 10)
+-------------------------------------------------------------------------
+-- View 5: Tên tỉnh và số lượng cầu thủ vị trí tiền đạo của các CLB thuộc tỉnh đó
+CREATE OR ALTER VIEW vCau5 
+AS
+SELECT t.TENTINH, COUNT(ct.MACT) AS SoLuongTienDao
+FROM TINH t
+JOIN CAULACBO clb ON t.MATINH = clb.MATINH
+JOIN CAUTHU ct ON clb.MACLB = ct.MACLB
+WHERE ct.VITRI = N'Tiền đạo'
+GROUP BY t.TENTINH;
+GO
+
+-- View 6: Tên CLB và tên tỉnh của CLB đang ở vị trí cao nhất (hạng 1) vòng 3 năm 2009
+CREATE OR ALTER VIEW vCau6 
+AS
+SELECT clb.TENCLB, t.TENTINH
+FROM BANGXH bxh
+JOIN CAULACBO clb ON bxh.MACLB = clb.MACLB
+JOIN TINH t ON clb.MATINH = t.MATINH
+WHERE bxh.VONG = 3 AND bxh.NAM = 2009 AND bxh.HANG = 1;
+GO
+
+-- View 7: Tên HLV đang làm việc tại 1 CLB mà chưa có số điện thoại
+CREATE OR ALTER VIEW vCau7 
+AS
+SELECT hlv.TENHLV
+FROM HUANLUYENVIEN hlv
+JOIN HLV_CLB hc ON hlv.MAHLV = hc.MAHLV
+WHERE hlv.DIENTHOAI IS NULL OR hlv.DIENTHOAI = '';
+GO
+
+-- Xem lại View 8: HLV quốc tịch Việt Nam chưa làm việc tại bất kỳ CLB nào
+CREATE OR ALTER VIEW vCau8 AS
+SELECT hlv.TENHLV
+FROM HUANLUYENVIEN hlv
+JOIN QUOCGIA qg ON hlv.MAQG = qg.MAQG
+WHERE qg.TENQG = N'Việt Nam'
+AND hlv.MAHLV NOT IN (SELECT MAHLV FROM HLV_CLB);
+GO
+
+-- View 9: Danh sách trận đấu của CLB xếp hạng cao nhất (hạng 1) tính đến hết vòng 3 năm 2009
+CREATE OR ALTER VIEW vCau9 AS
+SELECT td.NGAYTD, s.TENSAN, clb1.TENCLB AS TENCLB1, clb2.TENCLB AS TENCLB2, td.KETQUA
+FROM TRANDAU td
+JOIN SANVD s ON td.MASAN = s.MASAN
+JOIN CAULACBO clb1 ON td.MACLB1 = clb1.MACLB
+JOIN CAULACBO clb2 ON td.MACLB2 = clb2.MACLB
+WHERE td.MACLB1 = (SELECT MACLB FROM BANGXH WHERE VONG = 3 AND NAM = 2009 AND HANG = 1)
+   OR td.MACLB2 = (SELECT MACLB FROM BANGXH WHERE VONG = 3 AND NAM = 2009 AND HANG = 1);
+GO
+
+-- View 10: Danh sách trận đấu của CLB xếp hạng thấp nhất (hạng cao nhất trong bảng) vòng 3 năm 2009
+CREATE OR ALTER VIEW vCau10 AS
+SELECT td.NGAYTD, s.TENSAN, clb1.TENCLB AS TENCLB1, clb2.TENCLB AS TENCLB2, td.KETQUA
+FROM TRANDAU td
+JOIN SANVD s ON td.MASAN = s.MASAN
+JOIN CAULACBO clb1 ON td.MACLB1 = clb1.MACLB
+JOIN CAULACBO clb2 ON td.MACLB2 = clb2.MACLB
+WHERE td.MACLB1 = (SELECT TOP 1 MACLB FROM BANGXH WHERE VONG = 3 AND NAM = 2009 ORDER BY HANG DESC)
+   OR td.MACLB2 = (SELECT TOP 1 MACLB FROM BANGXH WHERE VONG = 3 AND NAM = 2009 ORDER BY HANG DESC);
+GO
+
+-- PHÂN QUYỀN VIEW CHO BDU01: Chỉ được truy xuất vCau5 và vCau10
+GRANT SELECT ON vCau5 TO BDU01;
+GRANT SELECT ON vCau6 TO BDU01;
+GRANT SELECT ON vCau7 TO BDU01;
+GRANT SELECT ON vCau8 TO BDU01;
+GRANT SELECT ON vCau9 TO BDU01;
+GRANT SELECT ON vCau10 TO BDU01;
+GO
+
+
+
+-------------------------------------------------------------------------
+-- CÂU J: TẠO STORED PROCEDURES (TỪ 5 ĐẾN 10)
+-------------------------------------------------------------------------
+
+-- SP 5: Tham số @ViTri, @TenTinh
+CREATE OR ALTER PROCEDURE SPCau5 @ViTri NVARCHAR(20), @TenTinh NVARCHAR(100)
+AS
+BEGIN
+    SELECT t.TENTINH, COUNT(ct.MACT) AS SoLuong
+    FROM TINH t
+    JOIN CAULACBO clb ON t.MATINH = clb.MATINH
+    JOIN CAUTHU ct ON clb.MACLB = ct.MACLB
+    WHERE ct.VITRI = @ViTri AND t.TENTINH = @TenTinh
+    GROUP BY t.TENTINH;
+END;
+GO
+
+GO
+-- SP 6: Tham số @Vong, @Nam, @Hang
+CREATE OR ALTER PROCEDURE SPCau6 @Vong INT, @Nam INT, @Hang INT
+AS
+BEGIN
+    SELECT clb.TENCLB, t.TENTINH
+    FROM BANGXH bxh
+    JOIN CAULACBO clb ON bxh.MACLB = clb.MACLB
+    JOIN TINH t ON clb.MATINH = t.MATINH
+    WHERE bxh.VONG = @Vong AND bxh.NAM = @Nam AND bxh.HANG = @Hang;
+END;
+GO
+
+-- SP 7: (Không tham số hoặc liệt kê theo yêu cầu tương tự View 7)
+CREATE OR ALTER PROCEDURE SPCau7
+AS
+BEGIN
+    SELECT hlv.TENHLV
+    FROM HUANLUYENVIEN hlv
+    JOIN HLV_CLB hc ON hlv.MAHLV = hc.MAHLV
+    WHERE hlv.DIENTHOAI IS NULL OR hlv.DIENTHOAI = '';
+END;
+GO
+
+-- SP 8: Tham số @TenQG
+CREATE OR ALTER PROCEDURE SPCau8 @TenQG NVARCHAR(60)
+AS
+BEGIN
+    SELECT hlv.TENHLV
+    FROM HUANLUYENVIEN hlv
+    JOIN QUOCGIA qg ON hlv.MAQG = qg.MAQG
+    WHERE qg.TENQG = @TenQG
+    AND hlv.MAHLV NOT IN (SELECT MAHLV FROM HLV_CLB);
+END;
+GO
+
+-- SP 9: Tham số @Vong, @Nam, @Hang
+CREATE OR ALTER PROCEDURE SPCau9 @Vong INT, @Nam INT, @Hang INT
+AS
+BEGIN
+    DECLARE @MaCLB VARCHAR(5) = (SELECT MACLB FROM BANGXH WHERE VONG = @Vong AND NAM = @Nam AND HANG = @Hang);
+    SELECT td.NGAYTD, s.TENSAN, clb1.TENCLB, clb2.TENCLB, td.KETQUA
+    FROM TRANDAU td
+    JOIN SANVD s ON td.MASAN = s.MASAN
+    JOIN CAULACBO clb1 ON td.MACLB1 = clb1.MACLB
+    JOIN CAULACBO clb2 ON td.MACLB2 = clb2.MACLB
+    WHERE td.MACLB1 = @MaCLB OR td.MACLB2 = @MaCLB;
+END;
+GO
+
+-- SP 10: Tham số @Vong, @Nam
+CREATE OR ALTER PROCEDURE SPCau10 @Vong INT, @Nam INT
+AS
+BEGIN
+    DECLARE @MaCLB VARCHAR(5) = (SELECT TOP 1 MACLB FROM BANGXH WHERE VONG = @Vong AND NAM = @Nam ORDER BY HANG DESC);
+    SELECT td.NGAYTD, s.TENSAN, clb1.TENCLB, clb2.TENCLB, td.KETQUA
+    FROM TRANDAU td
+    JOIN SANVD s ON td.MASAN = s.MASAN
+    JOIN CAULACBO clb1 ON td.MACLB1 = clb1.MACLB
+    JOIN CAULACBO clb2 ON td.MACLB2 = clb2.MACLB
+    WHERE td.MACLB1 = @MaCLB OR td.MACLB2 = @MaCLB;
+END;
+GO
+
+-- PHÂN QUYỀN VIEW CHO BDU01: Chỉ được truy xuất vCau5 và vCau10
+GRANT EXECUTE ON OBJECT::SPCau5 TO BDU01;
+GRANT EXECUTE ON OBJECT::SPCau6 TO BDU01;
+GRANT EXECUTE ON OBJECT::SPCau7 TO BDU01;
+GRANT EXECUTE ON OBJECT::SPCau8 TO BDU01;
+GRANT EXECUTE ON OBJECT::SPCau9 TO BDU01;
+GRANT EXECUTE ON OBJECT::SPCau10 TO BDU01;

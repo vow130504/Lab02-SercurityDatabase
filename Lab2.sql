@@ -163,7 +163,7 @@ INSERT INTO HLV_CLB (MAHLV, MACLB, VAITRO) VALUES
 ('HLV03', 'HAGL', N'HLV Chính'),
 ('HLV04', 'KKH', N'HLV Chính'),
 ('HLV05', 'GDT', N'HLV Chính'),
-('HLV06', 'BBD', N'HLV thủ môn');
+('HLV06', 'BBD', N'HLV Thủ môn');
 
 INSERT INTO TRANDAU (NAM, VONG, NGAYTD, MACLB1, MACLB2, MASAN, KETQUA) VALUES
 (2009, 1, CONVERT(DATETIME, '07/02/2009', 103), 'BBD', 'SDN', 'GD', '3-0'),
@@ -201,198 +201,216 @@ GO
 -- d) Tạo user và phân quyền cho các user truy xuất CSDL QLBongDa và các thành phần cơ sở 
 -- dữ liệu theo yêu cầu sau:
 
+-- ===================================== TẠO LOGIN CHO USER =======================================
+USE master;
+GO
 
+CREATE LOGIN BDU03 WITH PASSWORD = '123', CHECK_POLICY = OFF;
+CREATE LOGIN BDU04 WITH PASSWORD = '123', CHECK_POLICY = OFF;
+CREATE LOGIN BDProfile WITH PASSWORD = '123', CHECK_POLICY = OFF;
+
+-- ================================== TẠO USER Ở MỨC DATABASE =====================================
 USE QLBongDa;
 GO
 
+CREATE USER BDU03 FOR LOGIN BDU03;
+CREATE USER BDU04 FOR LOGIN BDU04;
+CREATE USER BDProfile FOR LOGIN BDProfile;
 
--------------------------------------------------------------------------
--- CÂU D: TẠO USER VÀ PHÂN QUYỀN (BDU01, BDU02)
--------------------------------------------------------------------------
+-- ==================================== PHÂN QUYỀN CHI TIẾT =======================================
+-- 6. BDU03: Chỉ thao tác table CAULACBO, không thao tác table khác
+GRANT SELECT, INSERT, UPDATE, DELETE ON CAULACBO TO BDU03;
 
--- 1. Tạo Login cho BDU01 và BDU02 với mật khẩu '123' và tắt chính sách kiểm tra mật khẩu và hết hạn mật khẩu.
--- Yêu cầu: Được phép thêm mới table
-CREATE LOGIN BDU01 WITH PASSWORD = '123', CHECK_POLICY = OFF, CHECK_EXPIRATION = OFF;
-CREATE LOGIN BDU02 WITH PASSWORD = '123', CHECK_POLICY = OFF, CHECK_EXPIRATION = OFF;
+-- 7. BDU04: Chỉ thao tác table CAUTHU (Ẩn ngày sinh, không sửa vị trí)
+GRANT SELECT, INSERT, UPDATE, DELETE ON CAUTHU TO BDU04;
+DENY SELECT ON CAUTHU (NGAYSINH) TO BDU04;
+DENY UPDATE ON CAUTHU (VITRI) TO BDU04;  
+
+-- 8. BDProfile: Được phép thao tác SQL Profile 
+-- Quyền này phải cấp ở master
+USE master;
+GO
+GRANT ALTER TRACE TO BDProfile;
 GO
 
--- Tạo User cho BDU01 và BDU02
-CREATE USER BDU01 FOR LOGIN BDU01;
-CREATE USER BDU02 FOR LOGIN BDU02;
-
-
-
--- Cấp quyền CREATE TABLE cho BDU01 được phép thêm mới table
-GRANT ALTER ON SCHEMA::dbo TO BDU01;
-GRANT CREATE TABLE TO BDU01;
-
-
-
--- Cấp quyền CREATE TABLE cho BDU02 được phép cập nhật các table, không được phép thêm mới hoặc xóa table.
-GRANT SELECT, UPDATE ON SCHEMA::dbo TO BDU02;
+USE QLBongDa;
 GO
-
-
--------------------------------------------------------------------------
--- CÂU I: TẠO VIEWS (TỪ 5 ĐẾN 10)
--------------------------------------------------------------------------
--- View 5: Tên tỉnh và số lượng cầu thủ vị trí tiền đạo của các CLB thuộc tỉnh đó
-CREATE OR ALTER VIEW vCau5 
+-- i) Tạo và phân quyền trên Views
+-- ========================================== TẠO VIEW ============================================
+-- 1. Cho biết mã số, họ tên, ngày sinh, địa chỉ và vị trí của các cầu thủ thuộc đội 
+-- bóng “SHB Đà Nẵng” có quốc tịch “Brazil”. 
+CREATE OR ALTER VIEW vCau1 
 AS
-SELECT t.TENTINH, COUNT(ct.MACT) AS SoLuongTienDao
-FROM TINH t
-JOIN CAULACBO clb ON t.MATINH = clb.MATINH
-JOIN CAUTHU ct ON clb.MACLB = ct.MACLB
-WHERE ct.VITRI = N'Tiền đạo'
-GROUP BY t.TENTINH;
+SELECT 
+    CT.MACT, CT.HOTEN, CT.NGAYSINH, CT.DIACHI, CT.VITRI
+FROM CAUTHU CT
+        INNER JOIN CAULACBO CLB ON CT.MACLB = CLB.MACLB
+        INNER JOIN QUOCGIA QG ON CT.MAQG = QG.MAQG
+WHERE CLB.TENCLB = N'SHB ĐÀ NẴNG' AND QG.TENQG = N'Brazil';
 GO
 
--- View 6: Tên CLB và tên tỉnh của CLB đang ở vị trí cao nhất (hạng 1) vòng 3 năm 2009
-CREATE OR ALTER VIEW vCau6 
+-- 2. Cho biết kết quả (MATRAN, NGAYTD, TENSAN, TENCLB1, TENCLB2, 
+-- KETQUA)  các trận đấu vòng 3 của mùa bóng năm 2009. 
+CREATE OR ALTER VIEW vCau2 
 AS
-SELECT clb.TENCLB, t.TENTINH
-FROM BANGXH bxh
-JOIN CAULACBO clb ON bxh.MACLB = clb.MACLB
-JOIN TINH t ON clb.MATINH = t.MATINH
-WHERE bxh.VONG = 3 AND bxh.NAM = 2009 AND bxh.HANG = 1;
+SELECT 
+    TD.MATRAN, TD.NGAYTD, S.TENSAN, 
+    CLB1.TENCLB AS TENCLB1, CLB2.TENCLB AS TENCLB2, TD.KETQUA
+FROM TRANDAU TD
+        INNER JOIN SANVD S ON TD.MASAN = S.MASAN
+        INNER JOIN CAULACBO CLB1 ON TD.MACLB1 = CLB1.MACLB
+        INNER JOIN CAULACBO CLB2 ON TD.MACLB2 = CLB2.MACLB
+WHERE TD.VONG = 3 AND TD.NAM = 2009;
 GO
 
--- View 7: Tên HLV đang làm việc tại 1 CLB mà chưa có số điện thoại
-CREATE OR ALTER VIEW vCau7 
+-- 3. Cho biết mã huấn luyện viên, họ tên, ngày sinh, địa chỉ, vai trò và tên CLB 
+-- đang làm việc của các huấn luyện viên có quốc tịch “Việt Nam”. 
+CREATE OR ALTER VIEW vCau3 
 AS
-SELECT hlv.TENHLV
-FROM HUANLUYENVIEN hlv
-JOIN HLV_CLB hc ON hlv.MAHLV = hc.MAHLV
-WHERE hlv.DIENTHOAI IS NULL OR hlv.DIENTHOAI = '';
+SELECT 
+    HLV.MAHLV, HLV.TENHLV, HLV.NGAYSINH, HLV.DIACHI, HC.VAITRO, CLB.TENCLB
+FROM HUANLUYENVIEN HLV
+        INNER JOIN HLV_CLB HC ON HLV.MAHLV = HC.MAHLV
+        INNER JOIN CAULACBO CLB ON HC.MACLB = CLB.MACLB
+        INNER JOIN QUOCGIA QG ON HLV.MAQG = QG.MAQG
+WHERE QG.TENQG = N'Việt Nam';
 GO
 
--- Xem lại View 8: HLV quốc tịch Việt Nam chưa làm việc tại bất kỳ CLB nào
-CREATE OR ALTER VIEW vCau8 AS
-SELECT hlv.TENHLV
-FROM HUANLUYENVIEN hlv
-JOIN QUOCGIA qg ON hlv.MAQG = qg.MAQG
-WHERE qg.TENQG = N'Việt Nam'
-AND hlv.MAHLV NOT IN (SELECT MAHLV FROM HLV_CLB);
+-- 4. Cho biết mã câu lạc bộ, tên câu lạc bộ, tên sân vận động, địa chỉ và số lượng 
+-- cầu thủ nước ngoài (có quốc tịch khác “Việt Nam”) tương ứng của các câu lạc bộ 
+-- có nhiều hơn 2 cầu thủ nước ngoài. 
+CREATE OR ALTER VIEW vCau4 
+AS
+SELECT 
+    CLB.MACLB, CLB.TENCLB, S.TENSAN, S.DIACHI, COUNT(CT.MACT) AS SoLuongCauThuNN
+FROM CAULACBO CLB
+        INNER JOIN SANVD S ON CLB.MASAN = S.MASAN
+        INNER JOIN CAUTHU CT ON CLB.MACLB = CT.MACLB
+        INNER JOIN QUOCGIA QG ON CT.MAQG = QG.MAQG
+WHERE QG.TENQG <> N'Việt Nam'
+GROUP BY CLB.MACLB, CLB.TENCLB, S.TENSAN, S.DIACHI
+HAVING COUNT(CT.MACT) > 2;
 GO
 
--- View 9: Danh sách trận đấu của CLB xếp hạng cao nhất (hạng 1) tính đến hết vòng 3 năm 2009
-CREATE OR ALTER VIEW vCau9 AS
-SELECT td.NGAYTD, s.TENSAN, clb1.TENCLB AS TENCLB1, clb2.TENCLB AS TENCLB2, td.KETQUA
-FROM TRANDAU td
-JOIN SANVD s ON td.MASAN = s.MASAN
-JOIN CAULACBO clb1 ON td.MACLB1 = clb1.MACLB
-JOIN CAULACBO clb2 ON td.MACLB2 = clb2.MACLB
-WHERE td.MACLB1 = (SELECT MACLB FROM BANGXH WHERE VONG = 3 AND NAM = 2009 AND HANG = 1)
-   OR td.MACLB2 = (SELECT MACLB FROM BANGXH WHERE VONG = 3 AND NAM = 2009 AND HANG = 1);
+-- ========================================= PHÂN QUYỀN ===========================================
+-- Phân quyền cho BDU03 được phép truy xuất view vCau1, vCau2, vCau3, vCau4
+GRANT SELECT ON vCau1 TO BDU03;
+GRANT SELECT ON vCau2 TO BDU03;
+GRANT SELECT ON vCau3 TO BDU03;
+GRANT SELECT ON vCau4 TO BDU03;
+
+-- Phân quyền cho BDU04 được phép truy xuất view vCau1, vCau2, vCau3, vCau4
+GRANT SELECT ON vCau1 TO BDU04;
+GRANT SELECT ON vCau2 TO BDU04;
+GRANT SELECT ON vCau3 TO BDU04;
+GRANT SELECT ON vCau4 TO BDU04;
 GO
 
--- View 10: Danh sách trận đấu của CLB xếp hạng thấp nhất (hạng cao nhất trong bảng) vòng 3 năm 2009
-CREATE OR ALTER VIEW vCau10 AS
-SELECT td.NGAYTD, s.TENSAN, clb1.TENCLB AS TENCLB1, clb2.TENCLB AS TENCLB2, td.KETQUA
-FROM TRANDAU td
-JOIN SANVD s ON td.MASAN = s.MASAN
-JOIN CAULACBO clb1 ON td.MACLB1 = clb1.MACLB
-JOIN CAULACBO clb2 ON td.MACLB2 = clb2.MACLB
-WHERE td.MACLB1 = (SELECT TOP 1 MACLB FROM BANGXH WHERE VONG = 3 AND NAM = 2009 ORDER BY HANG DESC)
-   OR td.MACLB2 = (SELECT TOP 1 MACLB FROM BANGXH WHERE VONG = 3 AND NAM = 2009 ORDER BY HANG DESC);
-GO
-
--- PHÂN QUYỀN VIEW CHO BDU01: Chỉ được truy xuất vCau5 và vCau10
-GRANT SELECT ON vCau5 TO BDU01;
-GRANT SELECT ON vCau6 TO BDU01;
-GRANT SELECT ON vCau7 TO BDU01;
-GRANT SELECT ON vCau8 TO BDU01;
-GRANT SELECT ON vCau9 TO BDU01;
-GRANT SELECT ON vCau10 TO BDU01;
-GO
-
-
-
--------------------------------------------------------------------------
--- CÂU J: TẠO STORED PROCEDURES (TỪ 5 ĐẾN 10)
--------------------------------------------------------------------------
-
--- SP 5: Tham số @ViTri, @TenTinh
-CREATE OR ALTER PROCEDURE SPCau5 @ViTri NVARCHAR(20), @TenTinh NVARCHAR(100)
+-- j) Tạo và phân quyền trên Stored Procedure 
+-- ======================================= TẠO PROCUDURE ==========================================
+-- 1. Cho biết mã số, họ tên, ngày sinh, địa chỉ và vị trí của các cầu thủ thuộc đội 
+-- bóng “SHB Đà Nẵng” có quốc tịch “Brazil”. 
+CREATE OR ALTER PROCEDURE SPCau1 
+    @TenCLB NVARCHAR(100), 
+    @QuocTich NVARCHAR(60)
 AS
 BEGIN
-    SELECT t.TENTINH, COUNT(ct.MACT) AS SoLuong
-    FROM TINH t
-    JOIN CAULACBO clb ON t.MATINH = clb.MATINH
-    JOIN CAUTHU ct ON clb.MACLB = ct.MACLB
-    WHERE ct.VITRI = @ViTri AND t.TENTINH = @TenTinh
-    GROUP BY t.TENTINH;
+    SELECT CT.MACT, CT.HOTEN, CT.NGAYSINH, CT.DIACHI, CT.VITRI
+    FROM CAUTHU CT
+    INNER JOIN CAULACBO CLB ON CT.MACLB = CLB.MACLB
+    INNER JOIN QUOCGIA QG ON CT.MAQG = QG.MAQG
+    WHERE CLB.TENCLB = @TenCLB AND QG.TENQG = @QuocTich;
 END;
 GO
 
-GO
--- SP 6: Tham số @Vong, @Nam, @Hang
-CREATE OR ALTER PROCEDURE SPCau6 @Vong INT, @Nam INT, @Hang INT
+-- 2. Cho biết kết quả (MATRAN, NGAYTD, TENSAN, TENCLB1, TENCLB2, 
+-- KETQUA)  các trận đấu vòng 3 của mùa bóng năm 2009. 
+CREATE OR ALTER PROCEDURE SPCau2 
+    @Vong INT, 
+    @Nam INT
 AS
 BEGIN
-    SELECT clb.TENCLB, t.TENTINH
-    FROM BANGXH bxh
-    JOIN CAULACBO clb ON bxh.MACLB = clb.MACLB
-    JOIN TINH t ON clb.MATINH = t.MATINH
-    WHERE bxh.VONG = @Vong AND bxh.NAM = @Nam AND bxh.HANG = @Hang;
+    SELECT TD.MATRAN, TD.NGAYTD, S.TENSAN, 
+           CLB1.TENCLB AS TENCLB1, CLB2.TENCLB AS TENCLB2, TD.KETQUA
+    FROM TRANDAU TD
+    INNER JOIN SANVD S ON TD.MASAN = S.MASAN
+    INNER JOIN CAULACBO CLB1 ON TD.MACLB1 = CLB1.MACLB
+    INNER JOIN CAULACBO CLB2 ON TD.MACLB2 = CLB2.MACLB
+    WHERE TD.VONG = @Vong AND TD.NAM = @Nam;
 END;
 GO
 
--- SP 7: (Không tham số hoặc liệt kê theo yêu cầu tương tự View 7)
-CREATE OR ALTER PROCEDURE SPCau7
+-- 3. Cho biết mã huấn luyện viên, họ tên, ngày sinh, địa chỉ, vai trò và tên CLB 
+-- đang làm việc của các huấn luyện viên có quốc tịch “Việt Nam”. 
+CREATE OR ALTER PROCEDURE SPCau3 
+    @QuocTich NVARCHAR(60)
 AS
 BEGIN
-    SELECT hlv.TENHLV
-    FROM HUANLUYENVIEN hlv
-    JOIN HLV_CLB hc ON hlv.MAHLV = hc.MAHLV
-    WHERE hlv.DIENTHOAI IS NULL OR hlv.DIENTHOAI = '';
+    SELECT HLV.MAHLV, HLV.TENHLV, HLV.NGAYSINH, HLV.DIACHI, HC.VAITRO, CLB.TENCLB
+    FROM HUANLUYENVIEN HLV
+    INNER JOIN HLV_CLB HC ON HLV.MAHLV = HC.MAHLV
+    INNER JOIN CAULACBO CLB ON HC.MACLB = CLB.MACLB
+    INNER JOIN QUOCGIA QG ON HLV.MAQG = QG.MAQG
+    WHERE QG.TENQG = @QuocTich;
 END;
 GO
 
--- SP 8: Tham số @TenQG
-CREATE OR ALTER PROCEDURE SPCau8 @TenQG NVARCHAR(60)
+-- 4. Cho biết mã câu lạc bộ, tên câu lạc bộ, tên sân vận động, địa chỉ và số lượng 
+-- cầu thủ nước ngoài (có quốc tịch khác “Việt Nam”) tương ứng của các câu lạc bộ 
+-- có nhiều hơn 2 cầu thủ nước ngoài.
+CREATE OR ALTER PROCEDURE SPCau4 
+    @QuocTich NVARCHAR(60), 
+    @SoLuongMin INT
 AS
 BEGIN
-    SELECT hlv.TENHLV
-    FROM HUANLUYENVIEN hlv
-    JOIN QUOCGIA qg ON hlv.MAQG = qg.MAQG
-    WHERE qg.TENQG = @TenQG
-    AND hlv.MAHLV NOT IN (SELECT MAHLV FROM HLV_CLB);
+    SELECT CLB.MACLB, CLB.TENCLB, S.TENSAN, S.DIACHI, COUNT(CT.MACT) AS SoLuongCauThuNN
+    FROM CAULACBO CLB
+    INNER JOIN SANVD S ON CLB.MASAN = S.MASAN
+    INNER JOIN CAUTHU CT ON CLB.MACLB = CT.MACLB
+    INNER JOIN QUOCGIA QG ON CT.MAQG = QG.MAQG
+    WHERE QG.TENQG <> @QuocTich
+    GROUP BY CLB.MACLB, CLB.TENCLB, S.TENSAN, S.DIACHI
+    HAVING COUNT(CT.MACT) > @SoLuongMin;
 END;
 GO
 
--- SP 9: Tham số @Vong, @Nam, @Hang
-CREATE OR ALTER PROCEDURE SPCau9 @Vong INT, @Nam INT, @Hang INT
-AS
-BEGIN
-    DECLARE @MaCLB VARCHAR(5) = (SELECT MACLB FROM BANGXH WHERE VONG = @Vong AND NAM = @Nam AND HANG = @Hang);
-    SELECT td.NGAYTD, s.TENSAN, clb1.TENCLB, clb2.TENCLB, td.KETQUA
-    FROM TRANDAU td
-    JOIN SANVD s ON td.MASAN = s.MASAN
-    JOIN CAULACBO clb1 ON td.MACLB1 = clb1.MACLB
-    JOIN CAULACBO clb2 ON td.MACLB2 = clb2.MACLB
-    WHERE td.MACLB1 = @MaCLB OR td.MACLB2 = @MaCLB;
-END;
+-- ========================================= PHÂN QUYỀN ===========================================
+-- Phân quyền cho BDU03 chỉ được phép thực thi các store procedure SPCau1, SPCau2, SPCau3, SPCau4
+GRANT EXECUTE ON SPCau1 TO BDU03;
+GRANT EXECUTE ON SPCau2 TO BDU03;
+GRANT EXECUTE ON SPCau3 TO BDU03;
+GRANT EXECUTE ON SPCau4 TO BDU03;
+
+-- Phân quyền cho BDU04 chỉ được phép thực thi các store procedure SPCau1, SPCau2, SPCau3, SPCau4
+GRANT EXECUTE ON SPCau1 TO BDU04;
+GRANT EXECUTE ON SPCau2 TO BDU04;
+GRANT EXECUTE ON SPCau3 TO BDU04;
+GRANT EXECUTE ON SPCau4 TO BDU04;
+
+-- ============================================ TEST ==============================================
+USE QLBongDa
+GO
+EXECUTE AS USER = 'BDU03'
+SELECT * FROM vCau1
+SELECT * FROM vCau2
+SELECT * FROM vCau3
+SELECT * FROM vCau4
+REVERT;
 GO
 
--- SP 10: Tham số @Vong, @Nam
-CREATE OR ALTER PROCEDURE SPCau10 @Vong INT, @Nam INT
-AS
-BEGIN
-    DECLARE @MaCLB VARCHAR(5) = (SELECT TOP 1 MACLB FROM BANGXH WHERE VONG = @Vong AND NAM = @Nam ORDER BY HANG DESC);
-    SELECT td.NGAYTD, s.TENSAN, clb1.TENCLB, clb2.TENCLB, td.KETQUA
-    FROM TRANDAU td
-    JOIN SANVD s ON td.MASAN = s.MASAN
-    JOIN CAULACBO clb1 ON td.MACLB1 = clb1.MACLB
-    JOIN CAULACBO clb2 ON td.MACLB2 = clb2.MACLB
-    WHERE td.MACLB1 = @MaCLB OR td.MACLB2 = @MaCLB;
-END;
-GO
+REVERT;
+REVERT;
 
--- PHÂN QUYỀN VIEW CHO BDU01: Chỉ được truy xuất vCau5 và vCau10
-GRANT EXECUTE ON OBJECT::SPCau5 TO BDU01;
-GRANT EXECUTE ON OBJECT::SPCau6 TO BDU01;
-GRANT EXECUTE ON OBJECT::SPCau7 TO BDU01;
-GRANT EXECUTE ON OBJECT::SPCau8 TO BDU01;
-GRANT EXECUTE ON OBJECT::SPCau9 TO BDU01;
-GRANT EXECUTE ON OBJECT::SPCau10 TO BDU01;
+USE QLBongDa
+GO
+EXECUTE AS USER = 'BDU04'
+SELECT * FROM vCau1 
+SELECT * FROM vCau2 
+SELECT * FROM vCau3 
+SELECT * FROM vCau4
+
+EXECUTE AS USER = 'BDU04'
+EXEC SPCau1 N'SHB Đà Nẵng', 'Brazil' 
+EXEC SPCau3 N'Việt Nam' 
+
+

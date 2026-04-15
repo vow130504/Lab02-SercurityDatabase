@@ -221,10 +221,13 @@ CREATE LOGIN BDU01 WITH PASSWORD = '123', CHECK_POLICY = OFF, CHECK_EXPIRATION =
 CREATE LOGIN BDU02 WITH PASSWORD = '123', CHECK_POLICY = OFF, CHECK_EXPIRATION = OFF;
 
 -- 6. BDU03
+CREATE LOGIN BDU03 WITH PASSWORD = '123', CHECK_POLICY = OFF;
 
 -- 7. BDU04
+CREATE LOGIN BDU04 WITH PASSWORD = '123', CHECK_POLICY = OFF;
 
 -- 8. BDProfile
+CREATE LOGIN BDProfile WITH PASSWORD = '123', CHECK_POLICY = OFF;
 
 -- =========================== TẠO USER TRONG DATABASE ===========================
 USE QLBongDa;
@@ -235,15 +238,18 @@ CREATE USER BDBK FOR LOGIN BDBK;
 CREATE USER BDRead FOR LOGIN BDRead;
 CREATE USER BDU01 FOR LOGIN BDU01;
 CREATE USER BDU02 FOR LOGIN BDU02;
+CREATE USER BDU03 FOR LOGIN BDU03;
+CREATE USER BDU04 FOR LOGIN BDU04;
+CREATE USER BDProfile FOR LOGIN BDProfile;
 
 -- =========================== PHÂN QUYỀN ===========================
--- 1. BDAdmin được toàn quyền trên CSDL QLBongDa
+-- 1. BDAdmin: Được toàn quyền trên CSDL QLBongDa
 ALTER ROLE db_owner ADD MEMBER BDAdmin;
 
--- 2. BDBK được phép backup CSDL QLBongDa
+-- 2. BDBK: Được phép backup CSDL QLBongDa
 ALTER ROLE db_backupoperator ADD MEMBER BDBK;
 
--- 3. BDRead chỉ được phép xem dữ liệu trong CSDL QLBongDa
+-- 3. BDRead: Chỉ được phép xem dữ liệu trong CSDL QLBongDa
 ALTER ROLE db_datareader ADD MEMBER BDRead;
 
 -- 4. Cấp quyền CREATE TABLE cho BDU01 được phép thêm mới table
@@ -253,14 +259,21 @@ GRANT CREATE TABLE TO BDU01;
 -- 5. Cấp quyền CREATE TABLE cho BDU02 được phép cập nhật các table, không được phép thêm mới hoặc xóa table.
 GRANT SELECT, UPDATE ON SCHEMA::dbo TO BDU02;
 
--- 6. BDU03 Chỉ được phép thao tác table CauLacBo (select, insert, delete, update), không được phép thao tác các table khác.
+-- 6. BDU03: Chỉ được phép thao tác table CauLacBo, không được phép thao tác các table khác.
+GRANT SELECT, INSERT, UPDATE, DELETE ON CAULACBO TO BDU03;
 
 -- 7. BDU04 Chỉ được phép thao tác table CAUTHU, trong đó
 --- Không được phép xem cột ngày sinh (NGAYSINH)
 --- Không được phép chỉnh sửa giá trị trong cột Vị trí (VITRI)
 --- Không được phép thao tác các table khác.
+GRANT SELECT, INSERT, UPDATE, DELETE ON CAUTHU TO BDU04;
+DENY SELECT ON CAUTHU (NGAYSINH) TO BDU04;
+DENY UPDATE ON CAUTHU (VITRI) TO BDU04; 
 
 -- 8. BDProfile Được phép thao tác SQL Profile
+USE master;
+GO
+GRANT ALTER TRACE TO BDProfile;
 GO
 
 -------------------------------------------------------------------------
@@ -326,7 +339,64 @@ EXEC SP_SEL_ENCRYPT N'SHB Đà Nẵng', N'Brazil';
 -------------------------------------------------------------------------
 -- CÂU I: TẠO VÀ PHÂN QUYỀN TRÊN VIEWS
 -------------------------------------------------------------------------
+USE QLBongDa;
+GO
 -- =========================== TẠO VIEW ===========================
+-- 1. Cho biết mã số, họ tên, ngày sinh, địa chỉ và vị trí của các cầu thủ thuộc đội 
+-- bóng “SHB Đà Nẵng” có quốc tịch “Brazil”. 
+CREATE OR ALTER VIEW vCau1 
+AS
+SELECT 
+    CT.MACT, CT.HOTEN, CT.NGAYSINH, CT.DIACHI, CT.VITRI
+FROM CAUTHU CT
+        INNER JOIN CAULACBO CLB ON CT.MACLB = CLB.MACLB
+        INNER JOIN QUOCGIA QG ON CT.MAQG = QG.MAQG
+WHERE CLB.TENCLB = N'SHB ĐÀ NẴNG' AND QG.TENQG = N'Brazil';
+GO
+
+-- 2. Cho biết kết quả (MATRAN, NGAYTD, TENSAN, TENCLB1, TENCLB2, 
+-- KETQUA)  các trận đấu vòng 3 của mùa bóng năm 2009. 
+CREATE OR ALTER VIEW vCau2 
+AS
+SELECT 
+    TD.MATRAN, TD.NGAYTD, S.TENSAN, 
+    CLB1.TENCLB AS TENCLB1, CLB2.TENCLB AS TENCLB2, TD.KETQUA
+FROM TRANDAU TD
+        INNER JOIN SANVD S ON TD.MASAN = S.MASAN
+        INNER JOIN CAULACBO CLB1 ON TD.MACLB1 = CLB1.MACLB
+        INNER JOIN CAULACBO CLB2 ON TD.MACLB2 = CLB2.MACLB
+WHERE TD.VONG = 3 AND TD.NAM = 2009;
+GO
+
+-- 3. Cho biết mã huấn luyện viên, họ tên, ngày sinh, địa chỉ, vai trò và tên CLB 
+-- đang làm việc của các huấn luyện viên có quốc tịch “Việt Nam”. 
+CREATE OR ALTER VIEW vCau3 
+AS
+SELECT 
+    HLV.MAHLV, HLV.TENHLV, HLV.NGAYSINH, HLV.DIACHI, HC.VAITRO, CLB.TENCLB
+FROM HUANLUYENVIEN HLV
+        INNER JOIN HLV_CLB HC ON HLV.MAHLV = HC.MAHLV
+        INNER JOIN CAULACBO CLB ON HC.MACLB = CLB.MACLB
+        INNER JOIN QUOCGIA QG ON HLV.MAQG = QG.MAQG
+WHERE QG.TENQG = N'Việt Nam';
+GO
+
+-- 4. Cho biết mã câu lạc bộ, tên câu lạc bộ, tên sân vận động, địa chỉ và số lượng 
+-- cầu thủ nước ngoài (có quốc tịch khác “Việt Nam”) tương ứng của các câu lạc bộ 
+-- có nhiều hơn 2 cầu thủ nước ngoài. 
+CREATE OR ALTER VIEW vCau4 
+AS
+SELECT 
+    CLB.MACLB, CLB.TENCLB, S.TENSAN, S.DIACHI, COUNT(CT.MACT) AS SoLuongCauThuNN
+FROM CAULACBO CLB
+        INNER JOIN SANVD S ON CLB.MASAN = S.MASAN
+        INNER JOIN CAUTHU CT ON CLB.MACLB = CT.MACLB
+        INNER JOIN QUOCGIA QG ON CT.MAQG = QG.MAQG
+WHERE QG.TENQG <> N'Việt Nam'
+GROUP BY CLB.MACLB, CLB.TENCLB, S.TENSAN, S.DIACHI
+HAVING COUNT(CT.MACT) > 2;
+GO
+
 -- View 5: Tên tỉnh và số lượng cầu thủ vị trí tiền đạo của các CLB thuộc tỉnh đó
 CREATE OR ALTER VIEW vCau5 
 AS
@@ -408,12 +478,90 @@ GRANT SELECT ON vCau7 TO BDU01;
 GRANT SELECT ON vCau8 TO BDU01;
 GRANT SELECT ON vCau9 TO BDU01;
 GRANT SELECT ON vCau10 TO BDU01;
+
+-- BDU03: Được phép truy xuất view vCau1, vCau2, vCau3, vCau4
+GRANT SELECT ON vCau1 TO BDU03;
+GRANT SELECT ON vCau2 TO BDU03;
+GRANT SELECT ON vCau3 TO BDU03;
+GRANT SELECT ON vCau4 TO BDU03;
+
+-- BDU04: Được phép truy xuất view vCau1, vCau2, vCau3, vCau4
+GRANT SELECT ON vCau1 TO BDU04;
+GRANT SELECT ON vCau2 TO BDU04;
+GRANT SELECT ON vCau3 TO BDU04;
+GRANT SELECT ON vCau4 TO BDU04;
 GO
 
 -------------------------------------------------------------------------
 -- CÂU J: TẠO VÀ PHÂN QUYỀN TRÊN STORED PROCEDURES
 -------------------------------------------------------------------------
 -- =========================== PHÂN QUYỀN ===========================
+-- 1. Cho biết mã số, họ tên, ngày sinh, địa chỉ và vị trí của các cầu thủ thuộc đội 
+-- bóng “SHB Đà Nẵng” có quốc tịch “Brazil”. 
+CREATE OR ALTER PROCEDURE SPCau1 
+    @TenCLB NVARCHAR(100), 
+    @QuocTich NVARCHAR(60)
+AS
+BEGIN
+    SELECT CT.MACT, CT.HOTEN, CT.NGAYSINH, CT.DIACHI, CT.VITRI
+    FROM CAUTHU CT
+    INNER JOIN CAULACBO CLB ON CT.MACLB = CLB.MACLB
+    INNER JOIN QUOCGIA QG ON CT.MAQG = QG.MAQG
+    WHERE CLB.TENCLB = @TenCLB AND QG.TENQG = @QuocTich;
+END;
+GO
+
+-- 2. Cho biết kết quả (MATRAN, NGAYTD, TENSAN, TENCLB1, TENCLB2, 
+-- KETQUA)  các trận đấu vòng 3 của mùa bóng năm 2009. 
+CREATE OR ALTER PROCEDURE SPCau2 
+    @Vong INT, 
+    @Nam INT
+AS
+BEGIN
+    SELECT TD.MATRAN, TD.NGAYTD, S.TENSAN, 
+           CLB1.TENCLB AS TENCLB1, CLB2.TENCLB AS TENCLB2, TD.KETQUA
+    FROM TRANDAU TD
+    INNER JOIN SANVD S ON TD.MASAN = S.MASAN
+    INNER JOIN CAULACBO CLB1 ON TD.MACLB1 = CLB1.MACLB
+    INNER JOIN CAULACBO CLB2 ON TD.MACLB2 = CLB2.MACLB
+    WHERE TD.VONG = @Vong AND TD.NAM = @Nam;
+END;
+GO
+
+-- 3. Cho biết mã huấn luyện viên, họ tên, ngày sinh, địa chỉ, vai trò và tên CLB 
+-- đang làm việc của các huấn luyện viên có quốc tịch “Việt Nam”. 
+CREATE OR ALTER PROCEDURE SPCau3 
+    @QuocTich NVARCHAR(60)
+AS
+BEGIN
+    SELECT HLV.MAHLV, HLV.TENHLV, HLV.NGAYSINH, HLV.DIACHI, HC.VAITRO, CLB.TENCLB
+    FROM HUANLUYENVIEN HLV
+    INNER JOIN HLV_CLB HC ON HLV.MAHLV = HC.MAHLV
+    INNER JOIN CAULACBO CLB ON HC.MACLB = CLB.MACLB
+    INNER JOIN QUOCGIA QG ON HLV.MAQG = QG.MAQG
+    WHERE QG.TENQG = @QuocTich;
+END;
+GO
+
+-- 4. Cho biết mã câu lạc bộ, tên câu lạc bộ, tên sân vận động, địa chỉ và số lượng 
+-- cầu thủ nước ngoài (có quốc tịch khác “Việt Nam”) tương ứng của các câu lạc bộ 
+-- có nhiều hơn 2 cầu thủ nước ngoài.
+CREATE OR ALTER PROCEDURE SPCau4 
+    @QuocTich NVARCHAR(60), 
+    @SoLuongMin INT
+AS
+BEGIN
+    SELECT CLB.MACLB, CLB.TENCLB, S.TENSAN, S.DIACHI, COUNT(CT.MACT) AS SoLuongCauThuNN
+    FROM CAULACBO CLB
+    INNER JOIN SANVD S ON CLB.MASAN = S.MASAN
+    INNER JOIN CAUTHU CT ON CLB.MACLB = CT.MACLB
+    INNER JOIN QUOCGIA QG ON CT.MAQG = QG.MAQG
+    WHERE QG.TENQG <> @QuocTich
+    GROUP BY CLB.MACLB, CLB.TENCLB, S.TENSAN, S.DIACHI
+    HAVING COUNT(CT.MACT) > @SoLuongMin;
+END;
+GO
+
 -- SP 5: Tham số @ViTri, @TenTinh
 CREATE OR ALTER PROCEDURE SPCau5 @ViTri NVARCHAR(20), @TenTinh NVARCHAR(100)
 AS
@@ -511,3 +659,41 @@ GRANT EXECUTE ON OBJECT::SPCau7 TO BDU01;
 GRANT EXECUTE ON OBJECT::SPCau8 TO BDU01;
 GRANT EXECUTE ON OBJECT::SPCau9 TO BDU01;
 GRANT EXECUTE ON OBJECT::SPCau10 TO BDU01;
+
+-- BDU03: Chỉ được phép thực thi các store procedure SPCau1, SPCau2, SPCau3, SPCau4
+GRANT EXECUTE ON SPCau1 TO BDU03;
+GRANT EXECUTE ON SPCau2 TO BDU03;
+GRANT EXECUTE ON SPCau3 TO BDU03;
+GRANT EXECUTE ON SPCau4 TO BDU03;
+
+-- BDU04: Chỉ được phép thực thi các store procedure SPCau1, SPCau2, SPCau3, SPCau4
+GRANT EXECUTE ON SPCau1 TO BDU04;
+GRANT EXECUTE ON SPCau2 TO BDU04;
+GRANT EXECUTE ON SPCau3 TO BDU04;
+GRANT EXECUTE ON SPCau4 TO BDU04;
+
+-- ============================================ TEST ==============================================
+USE QLBongDa
+GO
+EXECUTE AS USER = 'BDU03'
+SELECT * FROM vCau1
+SELECT * FROM vCau2
+SELECT * FROM vCau3
+SELECT * FROM vCau4
+REVERT;
+GO
+
+REVERT;
+REVERT;
+
+USE QLBongDa
+GO
+EXECUTE AS USER = 'BDU04'
+SELECT * FROM vCau1 
+SELECT * FROM vCau2 
+SELECT * FROM vCau3 
+SELECT * FROM vCau4
+
+EXECUTE AS USER = 'BDU04'
+EXEC SPCau1 N'SHB Đà Nẵng', 'Brazil' 
+EXEC SPCau3 N'Việt Nam' 

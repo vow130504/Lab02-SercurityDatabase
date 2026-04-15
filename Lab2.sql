@@ -198,44 +198,135 @@ INSERT INTO BANGXH (MACLB, NAM, VONG, SOTRAN, THANG, HOA, THUA, HIEUSO, DIEM, HA
 ('SDN', 2009, 4, 2, 1, 1, 0, '2-5', 1, 5);
 GO
 
--- d) Tạo user và phân quyền cho các user truy xuất CSDL QLBongDa và các thành phần cơ sở 
--- dữ liệu theo yêu cầu sau:
+-------------------------------------------------------------------------
+-- CÂU D: TẠO USER VÀ PHÂN QUYỀN
+-------------------------------------------------------------------------
+-- d) Tạo user và phân quyền cho các user truy xuất CSDL QLBongDa và các thành phần cơ sở dữ liệu:
+-- =========================== TẠO TÀI KHOẢN ĐĂNG NHẬP ===========================
+USE MASTER
+GO
+-- 1. BDAdmin
+CREATE LOGIN BDAdmin WITH PASSWORD = '123', CHECK_POLICY = OFF;
 
+-- 2. BDBK
+CREATE LOGIN BDBK WITH PASSWORD = '123', CHECK_POLICY = OFF;
 
+-- 3. BDRead
+CREATE LOGIN BDRead WITH PASSWORD = '123', CHECK_POLICY = OFF;
+
+-- 4. BDU01
+CREATE LOGIN BDU01 WITH PASSWORD = '123', CHECK_POLICY = OFF, CHECK_EXPIRATION = OFF;
+
+-- 5. BDU02
+CREATE LOGIN BDU02 WITH PASSWORD = '123', CHECK_POLICY = OFF, CHECK_EXPIRATION = OFF;
+
+-- 6. BDU03
+
+-- 7. BDU04
+
+-- 8. BDProfile
+
+-- =========================== TẠO USER TRONG DATABASE ===========================
 USE QLBongDa;
 GO
 
-
--------------------------------------------------------------------------
--- CÂU D: TẠO USER VÀ PHÂN QUYỀN (BDU01, BDU02)
--------------------------------------------------------------------------
-
--- 1. Tạo Login cho BDU01 và BDU02 với mật khẩu '123' và tắt chính sách kiểm tra mật khẩu và hết hạn mật khẩu.
--- Yêu cầu: Được phép thêm mới table
-CREATE LOGIN BDU01 WITH PASSWORD = '123', CHECK_POLICY = OFF, CHECK_EXPIRATION = OFF;
-CREATE LOGIN BDU02 WITH PASSWORD = '123', CHECK_POLICY = OFF, CHECK_EXPIRATION = OFF;
-GO
-
--- Tạo User cho BDU01 và BDU02
+CREATE USER BDAdmin FOR LOGIN BDAdmin;
+CREATE USER BDBK FOR LOGIN BDBK;
+CREATE USER BDRead FOR LOGIN BDRead;
 CREATE USER BDU01 FOR LOGIN BDU01;
 CREATE USER BDU02 FOR LOGIN BDU02;
 
+-- =========================== PHÂN QUYỀN ===========================
+-- 1. BDAdmin được toàn quyền trên CSDL QLBongDa
+ALTER ROLE db_owner ADD MEMBER BDAdmin;
 
+-- 2. BDBK được phép backup CSDL QLBongDa
+ALTER ROLE db_backupoperator ADD MEMBER BDBK;
 
--- Cấp quyền CREATE TABLE cho BDU01 được phép thêm mới table
+-- 3. BDRead chỉ được phép xem dữ liệu trong CSDL QLBongDa
+ALTER ROLE db_datareader ADD MEMBER BDRead;
+
+-- 4. Cấp quyền CREATE TABLE cho BDU01 được phép thêm mới table
 GRANT ALTER ON SCHEMA::dbo TO BDU01;
 GRANT CREATE TABLE TO BDU01;
 
-
-
--- Cấp quyền CREATE TABLE cho BDU02 được phép cập nhật các table, không được phép thêm mới hoặc xóa table.
+-- 5. Cấp quyền CREATE TABLE cho BDU02 được phép cập nhật các table, không được phép thêm mới hoặc xóa table.
 GRANT SELECT, UPDATE ON SCHEMA::dbo TO BDU02;
+
+-- 6. BDU03 Chỉ được phép thao tác table CauLacBo (select, insert, delete, update), không được phép thao tác các table khác.
+
+-- 7. BDU04 Chỉ được phép thao tác table CAUTHU, trong đó
+--- Không được phép xem cột ngày sinh (NGAYSINH)
+--- Không được phép chỉnh sửa giá trị trong cột Vị trí (VITRI)
+--- Không được phép thao tác các table khác.
+
+-- 8. BDProfile Được phép thao tác SQL Profile
 GO
 
+-------------------------------------------------------------------------
+-- CÂU E: TẠO STORED PROCEDURE THƯỜNG
+-------------------------------------------------------------------------
+--e) Tạo stored procedure với yêu cầu cho biết mã số, họ tên, ngày sinh, địa chỉ và vị trí
+--của các cầu thủ thuộc đội bóng “SHB Đà Nẵng” và tên quốc tịch = “Brazil”, trong đó
+--tên đội bóng/câu lạc bộ và tên quốc tịch/quốc gia là 2 tham số của stored procedure.
+--i) Tên stored procedure: SP_SEL_NO_ENCRYPT
+--ii) Danh sách tham số: @TenCLB, @TenQG
+GO
+CREATE PROCEDURE SP_SEL_NO_ENCRYPT
+    @TenCLB NVARCHAR(100),
+    @TenQG NVARCHAR(60)
+AS
+BEGIN
+    SELECT ct.MACT, ct.HOTEN, ct.NGAYSINH, ct.DIACHI, ct.VITRI
+    FROM CAUTHU ct
+    JOIN CAULACBO clb ON ct.MACLB = clb.MACLB
+    JOIN QUOCGIA qg ON ct.MAQG = qg.MAQG
+    WHERE clb.TENCLB = @TenCLB
+      AND qg.TENQG = @TenQG;
+END;
+GO
 
 -------------------------------------------------------------------------
--- CÂU I: TẠO VIEWS (TỪ 5 ĐẾN 10)
+-- CÂU F: TẠO STORED PROCEDURE ĐƯỢC MÃ HOÁ
 -------------------------------------------------------------------------
+--f) Tạo stored procedure với yêu cầu như câu e, với nội dung stored được mã hóa.
+--i) Tên stored procedure: SP_SEL_ENCRYPT
+--ii) Danh sách tham số: @TenCLB, @TenQG
+GO
+CREATE PROCEDURE SP_SEL_ENCRYPT
+    @TenCLB NVARCHAR(100),
+    @TenQG NVARCHAR(60)
+WITH ENCRYPTION
+AS
+BEGIN
+    SELECT ct.MACT, ct.HOTEN, ct.NGAYSINH, ct.DIACHI, ct.VITRI
+    FROM CAUTHU ct
+    JOIN CAULACBO clb ON ct.MACLB = clb.MACLB
+    JOIN QUOCGIA qg ON ct.MAQG = qg.MAQG
+    WHERE clb.TENCLB = @TenCLB
+      AND qg.TENQG = @TenQG;
+END;
+GO
+
+-------------------------------------------------------------------------
+-- CÂU G: THỰC THI STORED PROCEDURE
+-------------------------------------------------------------------------
+--g) Thực thi 2 stored procedure trên với tham số truyền vào @TenCLB = “SHB Đà Nẵng” và @TenQG = “Brazil”
+--xem kết quả và nhận xét.
+EXEC SP_SEL_NO_ENCRYPT N'SHB Đà Nẵng', N'Brazil';
+EXEC SP_SEL_ENCRYPT N'SHB Đà Nẵng', N'Brazil';
+
+-------------------------------------------------------------------------
+-- CÂU H: TRẢ LỜI CÂU HỎI
+-------------------------------------------------------------------------
+--h) Giả sử trong CSDL có 100 stored procedure, có cách nào để Encrypt toàn bộ 100 stored
+--procedure trước khi cài đặt cho khách hàng không? Nếu có, hãy mô tả các bước thực hiện.
+
+
+-------------------------------------------------------------------------
+-- CÂU I: TẠO VÀ PHÂN QUYỀN TRÊN VIEWS
+-------------------------------------------------------------------------
+-- =========================== TẠO VIEW ===========================
 -- View 5: Tên tỉnh và số lượng cầu thủ vị trí tiền đạo của các CLB thuộc tỉnh đó
 CREATE OR ALTER VIEW vCau5 
 AS
@@ -297,7 +388,20 @@ WHERE td.MACLB1 = (SELECT TOP 1 MACLB FROM BANGXH WHERE VONG = 3 AND NAM = 2009 
    OR td.MACLB2 = (SELECT TOP 1 MACLB FROM BANGXH WHERE VONG = 3 AND NAM = 2009 ORDER BY HANG DESC);
 GO
 
--- PHÂN QUYỀN VIEW CHO BDU01: Chỉ được truy xuất vCau5 và vCau10
+-- =========================== PHÂN QUYỀN ===========================
+-- BDRead: Được phép truy xuất tất cả các View
+GRANT SELECT ON vCau1 TO BDRead;
+GRANT SELECT ON vCau2 TO BDRead;
+GRANT SELECT ON vCau3 TO BDRead;
+GRANT SELECT ON vCau4 TO BDRead;
+GRANT SELECT ON vCau5 TO BDRead;
+GRANT SELECT ON vCau6 TO BDRead;
+GRANT SELECT ON vCau7 TO BDRead;
+GRANT SELECT ON vCau8 TO BDRead;
+GRANT SELECT ON vCau9 TO BDRead;
+GRANT SELECT ON vCau10 TO BDRead;
+
+-- BDU01: Chỉ được phép truy xuất các View vCau5 đến vCau10
 GRANT SELECT ON vCau5 TO BDU01;
 GRANT SELECT ON vCau6 TO BDU01;
 GRANT SELECT ON vCau7 TO BDU01;
@@ -306,12 +410,10 @@ GRANT SELECT ON vCau9 TO BDU01;
 GRANT SELECT ON vCau10 TO BDU01;
 GO
 
-
-
 -------------------------------------------------------------------------
--- CÂU J: TẠO STORED PROCEDURES (TỪ 5 ĐẾN 10)
+-- CÂU J: TẠO VÀ PHÂN QUYỀN TRÊN STORED PROCEDURES
 -------------------------------------------------------------------------
-
+-- =========================== PHÂN QUYỀN ===========================
 -- SP 5: Tham số @ViTri, @TenTinh
 CREATE OR ALTER PROCEDURE SPCau5 @ViTri NVARCHAR(20), @TenTinh NVARCHAR(100)
 AS
@@ -389,7 +491,20 @@ BEGIN
 END;
 GO
 
--- PHÂN QUYỀN VIEW CHO BDU01: Chỉ được truy xuất vCau5 và vCau10
+-- =========================== PHÂN QUYỀN ===========================
+-- BDRead: Được phép thực thi tất cả các store procedure
+GRANT EXECUTE ON OBJECT::SPCau1 TO BDRead;
+GRANT EXECUTE ON OBJECT::SPCau2 TO BDRead;
+GRANT EXECUTE ON OBJECT::SPCau3 TO BDRead;
+GRANT EXECUTE ON OBJECT::SPCau4 TO BDRead;
+GRANT EXECUTE ON OBJECT::SPCau5 TO BDRead;
+GRANT EXECUTE ON OBJECT::SPCau6 TO BDRead;
+GRANT EXECUTE ON OBJECT::SPCau7 TO BDRead;
+GRANT EXECUTE ON OBJECT::SPCau8 TO BDRead;
+GRANT EXECUTE ON OBJECT::SPCau9 TO BDRead;
+GRANT EXECUTE ON OBJECT::SPCau10 TO BDRead;
+
+-- BDU01: Chỉ được phép thực thi các store procedure SPCau5 đến SPCau10
 GRANT EXECUTE ON OBJECT::SPCau5 TO BDU01;
 GRANT EXECUTE ON OBJECT::SPCau6 TO BDU01;
 GRANT EXECUTE ON OBJECT::SPCau7 TO BDU01;

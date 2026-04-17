@@ -427,7 +427,7 @@ JOIN HLV_CLB hc ON hlv.MAHLV = hc.MAHLV
 WHERE hlv.DIENTHOAI IS NULL OR hlv.DIENTHOAI = '';
 GO
 
--- Xem lại View 8: HLV quốc tịch Việt Nam chưa làm việc tại bất kỳ CLB nào
+-- View 8: HLV quốc tịch Việt Nam chưa làm việc tại bất kỳ CLB nào
 CREATE OR ALTER VIEW vCau8 AS
 SELECT *
 FROM HUANLUYENVIEN HLV

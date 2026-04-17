@@ -429,11 +429,10 @@ GO
 
 -- Xem lại View 8: HLV quốc tịch Việt Nam chưa làm việc tại bất kỳ CLB nào
 CREATE OR ALTER VIEW vCau8 AS
-SELECT hlv.TENHLV
-FROM HUANLUYENVIEN hlv
-JOIN QUOCGIA qg ON hlv.MAQG = qg.MAQG
-WHERE qg.TENQG = N'Việt Nam'
-AND hlv.MAHLV NOT IN (SELECT MAHLV FROM HLV_CLB);
+SELECT *
+FROM HUANLUYENVIEN HLV
+WHERE HLV.MAQG = 'VN' 
+AND NOT EXISTS (SELECT * FROM HLV_CLB CLB WHERE HLV.MAHLV=CLB.MAHLV)
 GO
 
 -- View 9: Danh sách trận đấu của CLB xếp hạng cao nhất (hạng 1) tính đến hết vòng 3 năm 2009
@@ -498,6 +497,11 @@ GO
 -- =========================== PHÂN QUYỀN ===========================
 -- 1. Cho biết mã số, họ tên, ngày sinh, địa chỉ và vị trí của các cầu thủ thuộc đội 
 -- bóng “SHB Đà Nẵng” có quốc tịch “Brazil”. 
+
+USE QLBongDa;
+GO
+REVERT; -- Chạy lệnh này nhiều lần cho đến khi trở về quyền gốc (dbo/sa)
+GO
 CREATE OR ALTER PROCEDURE SPCau1 
     @TenCLB NVARCHAR(100), 
     @QuocTich NVARCHAR(60)
@@ -575,27 +579,36 @@ BEGIN
 END;
 GO
 
-GO
 -- SP 6: Tham số @Vong, @Nam, @Hang
-CREATE OR ALTER PROCEDURE SPCau6 @Vong INT, @Nam INT, @Hang INT
+GO
+CREATE OR ALTER PROCEDURE SPCau6 (@vong INT, @nam INT)
 AS
 BEGIN
-    SELECT clb.TENCLB, t.TENTINH
-    FROM BANGXH bxh
-    JOIN CAULACBO clb ON bxh.MACLB = clb.MACLB
-    JOIN TINH t ON clb.MATINH = t.MATINH
-    WHERE bxh.VONG = @Vong AND bxh.NAM = @Nam AND bxh.HANG = @Hang;
+    SELECT 
+        CLB.TENCLB, T.TENTINH
+    FROM BANGXH BXH
+    JOIN CAULACBO CLB ON BXH.MACLB = CLB.MACLB
+    JOIN TINH T ON CLB.MATINH = T.MATINH
+    WHERE BXH.VONG = @vong 
+      AND BXH.NAM = @nam
+      AND BXH.HANG = (
+          SELECT MIN(HANG) 
+          FROM BANGXH 
+          WHERE VONG = @vong AND NAM = @nam
+      );
 END;
 GO
 
--- SP 7: (Không tham số hoặc liệt kê theo yêu cầu tương tự View 7)
+-- SP 7: 
 CREATE OR ALTER PROCEDURE SPCau7
 AS
 BEGIN
-    SELECT hlv.TENHLV
-    FROM HUANLUYENVIEN hlv
-    JOIN HLV_CLB hc ON hlv.MAHLV = hc.MAHLV
-    WHERE hlv.DIENTHOAI IS NULL OR hlv.DIENTHOAI = '';
+    SELECT 
+        HLV.TENHLV, HLV_CLB.VAITRO, CLB.TENCLB
+    FROM HLV_CLB
+				JOIN CAULACBO CLB ON HLV_CLB.MACLB = CLB.MACLB
+				JOIN HUANLUYENVIEN HLV ON HLV.MAHLV = HLV_CLB.MAHLV
+    WHERE (HLV.DIENTHOAI = '' OR HLV.DIENTHOAI IS NULL ) AND HLV_CLB.VAITRO IS NOT NULL;
 END;
 GO
 
@@ -603,7 +616,7 @@ GO
 CREATE OR ALTER PROCEDURE SPCau8 @TenQG NVARCHAR(60)
 AS
 BEGIN
-    SELECT hlv.TENHLV
+    SELECT hlv.MAHLV, hlv.TENHLV
     FROM HUANLUYENVIEN hlv
     JOIN QUOCGIA qg ON hlv.MAQG = qg.MAQG
     WHERE qg.TENQG = @TenQG
@@ -612,16 +625,26 @@ END;
 GO
 
 -- SP 9: Tham số @Vong, @Nam, @Hang
-CREATE OR ALTER PROCEDURE SPCau9 @Vong INT, @Nam INT, @Hang INT
+CREATE OR ALTER PROCEDURE SPCau9 @Vong INT, @Nam INT
 AS
 BEGIN
-    DECLARE @MaCLB VARCHAR(5) = (SELECT MACLB FROM BANGXH WHERE VONG = @Vong AND NAM = @Nam AND HANG = @Hang);
-    SELECT td.NGAYTD, s.TENSAN, clb1.TENCLB, clb2.TENCLB, td.KETQUA
-    FROM TRANDAU td
-    JOIN SANVD s ON td.MASAN = s.MASAN
-    JOIN CAULACBO clb1 ON td.MACLB1 = clb1.MACLB
-    JOIN CAULACBO clb2 ON td.MACLB2 = clb2.MACLB
-    WHERE td.MACLB1 = @MaCLB OR td.MACLB2 = @MaCLB;
+    SELECT 
+        td.NGAYTD, s.TENSAN, clb1.TENCLB AS TENCLB1, clb2.TENCLB AS TENCLB2, td.KETQUA
+    FROM TRANDAU td 
+        JOIN SANVD s ON s.MASAN = td.MASAN
+        JOIN CAULACBO clb1 ON clb1.MACLB = td.MACLB1 
+        JOIN CAULACBO clb2 ON clb2.MACLB = td.MACLB2
+    WHERE 
+        td.MACLB1 IN (
+            SELECT MACLB        
+            FROM BANGXH
+            WHERE VONG = @Vong AND NAM = @Nam AND HANG = 1
+        )
+        OR td.MACLB2 IN (
+            SELECT MACLB        
+            FROM BANGXH
+            WHERE VONG = @Vong AND NAM = @Nam AND HANG = 1
+        );
 END;
 GO
 
@@ -632,9 +655,9 @@ BEGIN
     DECLARE @MaCLB VARCHAR(5) = (SELECT TOP 1 MACLB FROM BANGXH WHERE VONG = @Vong AND NAM = @Nam ORDER BY HANG DESC);
     SELECT td.NGAYTD, s.TENSAN, clb1.TENCLB, clb2.TENCLB, td.KETQUA
     FROM TRANDAU td
-    JOIN SANVD s ON td.MASAN = s.MASAN
-    JOIN CAULACBO clb1 ON td.MACLB1 = clb1.MACLB
-    JOIN CAULACBO clb2 ON td.MACLB2 = clb2.MACLB
+		JOIN SANVD s ON td.MASAN = s.MASAN
+		JOIN CAULACBO clb1 ON td.MACLB1 = clb1.MACLB
+		JOIN CAULACBO clb2 ON td.MACLB2 = clb2.MACLB
     WHERE td.MACLB1 = @MaCLB OR td.MACLB2 = @MaCLB;
 END;
 GO
@@ -673,6 +696,23 @@ GRANT EXECUTE ON SPCau3 TO BDU04;
 GRANT EXECUTE ON SPCau4 TO BDU04;
 
 -- ============================================ TEST ==============================================
+
+USE QLBongDa;
+GO
+EXECUTE AS USER = 'BDU01';
+SELECT * FROM vCau2;
+SELECT * FROM vCau10;
+REVERT;
+GO
+
+USE QLBongDa;
+GO
+EXECUTE AS USER = 'BDU01';
+EXEC SPCau3 N'Việt Nam';
+EXEC SPCau10 3, 2009;
+REVERT;
+GO
+
 USE QLBongDa
 GO
 EXECUTE AS USER = 'BDU03'
@@ -697,3 +737,4 @@ SELECT * FROM vCau4
 EXECUTE AS USER = 'BDU04'
 EXEC SPCau1 N'SHB Đà Nẵng', 'Brazil' 
 EXEC SPCau3 N'Việt Nam' 
+
